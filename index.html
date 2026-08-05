@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>Activeer je cadeaukaart — De Beren Den Bosch</title>
+  <style>
+    :root {
+      --teal-900: #0d3733;
+      --teal-700: #14534f;
+      --teal-500: #1d7d75;
+      --gold:     #c9a96a;
+      --cream:    #f5f1e8;
+      --ink:      #16302d;
+      --ok:       #2e7d52;
+      --err:      #b3402f;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: var(--ink);
+      background: linear-gradient(160deg, var(--teal-700) 0%, var(--teal-900) 100%);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      padding: 24px 16px 40px;
+    }
+    .card {
+      width: 100%;
+      max-width: 440px;
+      background: #fff;
+      border-radius: 20px;
+      box-shadow: 0 18px 50px rgba(0,0,0,.28);
+      overflow: hidden;
+    }
+    .header {
+      background: var(--teal-700);
+      color: var(--cream);
+      padding: 26px 24px 22px;
+      text-align: center;
+      border-bottom: 3px solid var(--gold);
+    }
+    .brand {
+      font-size: 13px;
+      letter-spacing: .22em;
+      text-transform: uppercase;
+      color: var(--gold);
+      margin: 0 0 8px;
+      font-weight: 700;
+    }
+    .header h1 {
+      margin: 0;
+      font-size: 22px;
+      line-height: 1.25;
+      font-weight: 700;
+    }
+    .body { padding: 24px; }
+    .lead {
+      margin: 0 0 20px;
+      font-size: 15.5px;
+      line-height: 1.5;
+      color: #3a4f4c;
+      text-align: center;
+    }
+    .btn {
+      display: block;
+      width: 100%;
+      border: 0;
+      border-radius: 12px;
+      padding: 16px 18px;
+      font-size: 17px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .btn-primary { background: var(--teal-500); color: #fff; }
+    .btn-primary:active { background: var(--teal-700); }
+    .btn-ghost {
+      background: transparent;
+      color: var(--teal-500);
+      font-weight: 600;
+      font-size: 15px;
+      padding: 14px;
+      text-decoration: underline;
+    }
+    .btn-secondary { background: var(--cream); color: var(--teal-700); border: 1px solid #e3dcc9; }
+    .stack > * + * { margin-top: 12px; }
+
+    #preview {
+      width: 100%;
+      border-radius: 14px;
+      background: #000;
+      aspect-ratio: 4 / 3;
+      object-fit: cover;
+    }
+    .scan-hint {
+      text-align: center;
+      font-size: 14px;
+      color: #54635f;
+      margin: 12px 0 0;
+    }
+
+    .number-box {
+      background: var(--cream);
+      border: 1px solid #e3dcc9;
+      border-radius: 12px;
+      padding: 16px;
+      text-align: center;
+      margin-bottom: 16px;
+    }
+    .number-box .label { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: #7a8682; margin: 0 0 6px; }
+    .number-box .value { font-size: 22px; font-weight: 700; letter-spacing: .04em; word-break: break-all; color: var(--ink); }
+
+    input[type="text"], input[type="tel"] {
+      width: 100%;
+      padding: 15px 14px;
+      font-size: 18px;
+      border: 1.5px solid #cdd6d3;
+      border-radius: 12px;
+      font-family: inherit;
+      letter-spacing: .03em;
+    }
+    input:focus { outline: none; border-color: var(--teal-500); }
+    .field-label { display:block; font-size: 14px; color:#3a4f4c; margin: 0 0 8px; font-weight:600; }
+
+    .msg { border-radius: 12px; padding: 14px 16px; font-size: 15px; line-height: 1.45; margin-bottom: 16px; }
+    .msg-err { background: #fae9e5; color: var(--err); }
+
+    .done { text-align: center; padding: 8px 0 4px; }
+    .done .check {
+      width: 72px; height: 72px; border-radius: 50%;
+      background: var(--ok); color: #fff;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 40px; margin: 6px auto 18px;
+    }
+    .done h2 { margin: 0 0 8px; font-size: 21px; color: var(--ink); }
+    .done p { margin: 0; color: #4a5a57; font-size: 15.5px; line-height: 1.5; }
+
+    .spinner {
+      width: 30px; height: 30px; margin: 8px auto;
+      border: 3px solid #d7e0dd; border-top-color: var(--teal-500);
+      border-radius: 50%; animation: spin .8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .hidden { display: none !important; }
+    .footnote { text-align:center; font-size: 12.5px; color:#8a9692; margin-top: 18px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <p class="brand">De Beren Den Bosch</p>
+      <h1>Activeer je cadeaukaart</h1>
+    </div>
+
+    <div class="body">
+
+      <!-- START -->
+      <section id="view-start">
+        <p class="lead">Scan de <strong>streepjescode</strong> op de achterkant van je kaart om hem te activeren.</p>
+        <div class="stack">
+          <button class="btn btn-primary" id="btn-scan">Streepjescode scannen</button>
+          <button class="btn btn-ghost" id="btn-manual-link">Lukt het niet? Typ het nummer zelf</button>
+        </div>
+      </section>
+
+      <!-- LIVE SCAN -->
+      <section id="view-scan" class="hidden">
+        <video id="preview" playsinline muted></video>
+        <p class="scan-hint">Houd de streepjescode rustig in beeld…</p>
+        <div class="stack" style="margin-top:16px;">
+          <button class="btn btn-secondary" id="btn-scan-photo">Liever een foto maken</button>
+          <button class="btn btn-ghost" id="btn-scan-manual">Of typ het nummer zelf</button>
+        </div>
+      </section>
+
+      <!-- READING (decoding photo) -->
+      <section id="view-reading" class="hidden">
+        <div class="spinner"></div>
+        <p class="lead">De streepjescode wordt gelezen…</p>
+      </section>
+
+      <!-- CONFIRM -->
+      <section id="view-confirm" class="hidden">
+        <div class="number-box">
+          <p class="label">Kaartnummer</p>
+          <p class="value" id="confirm-number">—</p>
+        </div>
+        <div class="stack">
+          <button class="btn btn-primary" id="btn-submit">Dit klopt — activeer mijn kaart</button>
+          <button class="btn btn-ghost" id="btn-redo">Opnieuw scannen</button>
+        </div>
+      </section>
+
+      <!-- MANUAL -->
+      <section id="view-manual" class="hidden">
+        <div id="manual-msg" class="msg msg-err hidden"></div>
+        <label class="field-label" for="manual-input">Typ het lange nummer onder de streepjescode</label>
+        <input type="tel" id="manual-input" inputmode="numeric" autocomplete="off"
+               placeholder="bv. 6064363045190020947">
+        <div class="stack" style="margin-top:16px;">
+          <button class="btn btn-primary" id="btn-manual-submit">Activeer mijn kaart</button>
+          <button class="btn btn-ghost" id="btn-manual-back">Terug naar scannen</button>
+        </div>
+      </section>
+
+      <!-- SENDING -->
+      <section id="view-sending" class="hidden">
+        <div class="spinner"></div>
+        <p class="lead">Bezig met aanmelden…</p>
+      </section>
+
+      <!-- DONE -->
+      <section id="view-done" class="hidden">
+        <div class="done">
+          <div class="check">&#10003;</div>
+          <h2 id="done-title">Gelukt!</h2>
+          <p id="done-text">Je kaart wordt geactiveerd.</p>
+        </div>
+      </section>
+
+      <!-- ERROR -->
+      <section id="view-error" class="hidden">
+        <div class="msg msg-err" id="error-text">Er ging iets mis.</div>
+        <button class="btn btn-primary" id="btn-retry">Opnieuw proberen</button>
+      </section>
+
+      <p class="footnote">Cadeaukaart van De Beren Den Bosch · via Spoorzone Connect</p>
+    </div>
+  </div>
+
+  <!-- verborgen camera-foto-invoer (terugval als live scannen niet kan) -->
+  <input type="file" id="file-input" accept="image/*" capture="environment" class="hidden">
+
+  <script src="zxing.min.js"></script>
+  <script>
+    // ---- Instellingen -----------------------------------------------
+    // API_URL: de web-app-URL van het Apps Script (eindigt op /exec).
+    // CARD_AMOUNT: bv. '€25' — leeg laten = niet tonen op de bevestiging.
+    var API_URL = 'PLAK_HIER_DE_WEBAPP_URL';
+    var CARD_AMOUNT = '';
+    var RESTAURANT = 'De Beren Den Bosch';
+    // -----------------------------------------------------------------
+
+    var reader = null;
+    var activeStream = null;
+    var currentNumber = '';
+
+    function $(id) { return document.getElementById(id); }
+    var VIEWS = ['start','scan','reading','confirm','manual','sending','done','error'];
+    function show(view) {
+      VIEWS.forEach(function (v) { $('view-' + v).classList.toggle('hidden', v !== view); });
+    }
+
+    function stopLive() {
+      try { if (reader) reader.reset(); } catch (e) {}
+      try { if (activeStream) activeStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+      reader = null; activeStream = null;
+    }
+
+    function liveSupported() {
+      return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.ZXing);
+    }
+
+    // ---- Live scannen -------------------------------------------------
+    function startLive() {
+      if (!liveSupported()) { openPhoto(); return; }
+      show('scan');
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } })
+        .then(function (stream) {
+          activeStream = stream;
+          reader = new ZXing.BrowserMultiFormatReader();
+          reader.decodeFromStream(stream, $('preview'), function (result) {
+            if (result) { onFound(result.getText()); }
+          });
+        })
+        .catch(function (err) {
+          // Camera geweigerd of geblokkeerd → val terug op foto maken.
+          console.warn('Live camera niet beschikbaar:', err);
+          stopLive();
+          openPhoto();
+        });
+    }
+
+    // ---- Foto maken + lezen (terugval) --------------------------------
+    function openPhoto() { $('file-input').click(); }
+
+    function onPhotoChosen() {
+      var file = $('file-input').files && $('file-input').files[0];
+      $('file-input').value = '';
+      if (!file) return;
+      stopLive();
+      show('reading');
+      var fr = new FileReader();
+      fr.onload = function () {
+        var r = new ZXing.BrowserMultiFormatReader();
+        r.decodeFromImageUrl(fr.result)
+          .then(function (result) { onFound(result.getText()); })
+          .catch(function () {
+            openManual('We konden de streepjescode niet goed lezen. Typ het nummer hieronder over.');
+          });
+      };
+      fr.onerror = function () { openManual('De foto kon niet geladen worden. Typ het nummer hieronder over.'); };
+      fr.readAsDataURL(file);
+    }
+
+    // ---- Gevonden -----------------------------------------------------
+    function onFound(text) {
+      stopLive();
+      currentNumber = (text || '').replace(/\s+/g, '');
+      $('confirm-number').textContent = currentNumber;
+      show('confirm');
+    }
+
+    // ---- Handmatig ----------------------------------------------------
+    function openManual(message) {
+      stopLive();
+      var box = $('manual-msg');
+      if (message) { box.textContent = message; box.classList.remove('hidden'); }
+      else { box.classList.add('hidden'); }
+      show('manual');
+      setTimeout(function () { $('manual-input').focus(); }, 50);
+    }
+
+    // ---- Versturen ----------------------------------------------------
+    function submit(nummer) {
+      if (API_URL.indexOf('PLAK_HIER') === 0) {
+        $('error-text').textContent = 'Deze pagina is nog niet gekoppeld aan het systeem. Neem contact op met het restaurant.';
+        show('error');
+        return;
+      }
+      show('sending');
+      // Content-Type text/plain voorkomt een CORS-preflight; Apps Script
+      // accepteert alleen "simple requests" vanuit de browser.
+      fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ nummer: nummer }),
+      })
+        .then(function (resp) {
+          if (!resp.ok) { throw new Error('HTTP ' + resp.status); }
+          return resp.json();
+        })
+        .then(onSubmitDone)
+        .catch(onSubmitFail);
+    }
+
+    function onSubmitDone(res) {
+      if (res && res.ok) {
+        $('done-title').textContent = res.duplicate ? 'Al aangemeld' : 'Gelukt!';
+        var txt = res.message || 'Je kaart wordt geactiveerd.';
+        if (CARD_AMOUNT && !res.duplicate) {
+          txt = 'Je cadeaukaart t.w.v. ' + CARD_AMOUNT + ' wordt geactiveerd. ' +
+                'Je kunt hem straks gewoon bij ' + RESTAURANT + ' gebruiken.';
+        }
+        $('done-text').textContent = txt;
+        show('done');
+      } else {
+        openManual((res && res.message) || 'Het nummer werd niet geaccepteerd. Controleer het en probeer opnieuw.');
+      }
+    }
+
+    function onSubmitFail(err) {
+      console.error(err);
+      $('error-text').textContent = 'Er ging iets mis bij het aanmelden. Controleer je internet en probeer het opnieuw.';
+      show('error');
+    }
+
+    // ---- Knoppen ------------------------------------------------------
+    $('btn-scan').addEventListener('click', startLive);
+    $('btn-manual-link').addEventListener('click', function () { openManual(''); });
+    $('btn-scan-photo').addEventListener('click', openPhoto);
+    $('btn-scan-manual').addEventListener('click', function () { openManual(''); });
+    $('btn-redo').addEventListener('click', startLive);
+    $('btn-submit').addEventListener('click', function () { if (currentNumber) submit(currentNumber); });
+    $('btn-manual-back').addEventListener('click', startLive);
+    $('btn-manual-submit').addEventListener('click', function () {
+      var v = ($('manual-input').value || '').replace(/\s+/g, '');
+      if (!v) { openManual('Vul eerst het kaartnummer in.'); return; }
+      submit(v);
+    });
+    $('btn-retry').addEventListener('click', function () { show('start'); });
+    $('file-input').addEventListener('change', onPhotoChosen);
+
+    show('start');
+  </script>
+</body>
+</html>
