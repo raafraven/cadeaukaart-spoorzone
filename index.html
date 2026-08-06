@@ -158,6 +158,28 @@
 
     .hidden { display: none !important; }
     .footnote { text-align:center; font-size: 12.5px; color:#8a9692; margin-top: 18px; }
+
+    /* Beheerstand (#beheer) */
+    .admin-badge {
+      display: inline-block; background: var(--gold); color: #3d2f14;
+      font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
+      border-radius: 999px; padding: 4px 12px; margin-bottom: 10px;
+    }
+    .admin-count {
+      text-align: center; font-size: 15px; font-weight: 700; color: var(--teal-700);
+      margin: 12px 0 8px;
+    }
+    .admin-list { list-style: none; margin: 0; padding: 0; max-height: 200px; overflow-y: auto; }
+    .admin-list li {
+      display: flex; justify-content: space-between; gap: 10px;
+      font-size: 13.5px; padding: 7px 10px; border-bottom: 1px solid #eef1f0;
+      font-variant-numeric: tabular-nums;
+    }
+    .admin-list .num { word-break: break-all; }
+    .admin-list .st-ok { color: var(--ok); font-weight: 700; white-space: nowrap; }
+    .admin-list .st-dup { color: #8a9692; white-space: nowrap; }
+    .admin-list .st-err { color: var(--err); font-weight: 700; white-space: nowrap; }
+    .admin-list .st-busy { color: #8a9692; white-space: nowrap; }
   </style>
 </head>
 <body>
@@ -242,6 +264,30 @@
         <button class="btn btn-primary" id="btn-retry">Opnieuw proberen</button>
       </section>
 
+      <!-- BEHEER: sleutel invoeren -->
+      <section id="view-admin-key" class="hidden">
+        <span class="admin-badge">Beheer</span>
+        <label class="field-label" for="admin-key-input">Beheersleutel</label>
+        <input type="text" id="admin-key-input" autocomplete="off" autocapitalize="off"
+               placeholder="beren-…">
+        <div class="stack" style="margin-top:16px;">
+          <button class="btn btn-primary" id="btn-admin-start">Start met scannen</button>
+        </div>
+      </section>
+
+      <!-- BEHEER: doorlopend scannen -->
+      <section id="view-admin-scan" class="hidden">
+        <span class="admin-badge">Beheer · kaarten vastleggen</span>
+        <video id="admin-preview" playsinline muted style="width:100%;border-radius:14px;background:#000;aspect-ratio:4/3;object-fit:cover;"></video>
+        <p class="scan-hint">Scan de kaarten één voor één — elke scan wordt direct opgeslagen.</p>
+        <p class="admin-count" id="admin-count">0 vastgelegd in deze lijst</p>
+        <div id="admin-msg" class="msg msg-err hidden"></div>
+        <ul class="admin-list" id="admin-list"></ul>
+        <div class="stack" style="margin-top:14px;">
+          <button class="btn btn-secondary" id="btn-admin-stop">Klaar / stoppen</button>
+        </div>
+      </section>
+
       <p class="footnote">Cadeaukaart van De Beren Den Bosch · via Spoorzone Connect</p>
     </div>
   </div>
@@ -264,7 +310,7 @@
     var currentNumber = '';
 
     function $(id) { return document.getElementById(id); }
-    var VIEWS = ['start','scan','reading','confirm','manual','sending','done','error'];
+    var VIEWS = ['start','scan','reading','confirm','manual','sending','done','error','admin-key','admin-scan'];
     function show(view) {
       VIEWS.forEach(function (v) { $('view-' + v).classList.toggle('hidden', v !== view); });
     }
@@ -416,6 +462,116 @@
       show('error');
     }
 
+    // ---- Beheerstand (#beheer): 50 kaarten snel achter elkaar scannen --
+    var adminSeen = {};      // nummers die deze sessie al gescand zijn
+    var adminLastText = '';  // korte cooldown zodat één kaart niet 10x vuurt
+    var adminLastTime = 0;
+    var adminCount = 0;
+
+    function isAdmin() { return location.hash.replace('#', '') === 'beheer'; }
+
+    function adminStart() {
+      var key = ($('admin-key-input').value || '').trim();
+      if (!key) { $('admin-key-input').focus(); return; }
+      try { localStorage.setItem('cadeaukaartAdminKey', key); } catch (e) {}
+      show('admin-scan');
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } })
+        .then(function (stream) {
+          activeStream = stream;
+          reader = new ZXing.BrowserMultiFormatReader();
+          reader.decodeFromStream(stream, $('admin-preview'), function (result) {
+            if (result) { adminOnScan(result.getText()); }
+          });
+        })
+        .catch(function (err) {
+          console.warn('Camera niet beschikbaar:', err);
+          adminError('De camera is niet beschikbaar. Sta cameratoegang toe en herlaad de pagina.');
+        });
+    }
+
+    function adminError(text) {
+      var box = $('admin-msg');
+      box.textContent = text;
+      box.classList.remove('hidden');
+    }
+
+    function adminOnScan(text) {
+      var nummer = (text || '').replace(/\s+/g, '');
+      var now = Date.now();
+      if (!nummer) { return; }
+      if (nummer === adminLastText && now - adminLastTime < 3000) { adminLastTime = now; return; }
+      adminLastText = nummer; adminLastTime = now;
+      if (adminSeen[nummer]) { return; }
+      adminSeen[nummer] = true;
+
+      if (navigator.vibrate) { try { navigator.vibrate(80); } catch (e) {} }
+
+      var li = document.createElement('li');
+      var numSpan = document.createElement('span');
+      numSpan.className = 'num'; numSpan.textContent = nummer;
+      var stSpan = document.createElement('span');
+      stSpan.className = 'st-busy'; stSpan.textContent = 'bezig…';
+      li.appendChild(numSpan); li.appendChild(stSpan);
+      var list = $('admin-list');
+      list.insertBefore(li, list.firstChild);
+
+      adminRegister(nummer)
+        .then(function (res) {
+          if (res && res.ok && res.added) {
+            stSpan.className = 'st-ok'; stSpan.textContent = '✓ vastgelegd';
+            adminCount = res.count || (adminCount + 1);
+          } else if (res && res.ok) {
+            stSpan.className = 'st-dup'; stSpan.textContent = 'stond er al';
+            adminCount = res.count || adminCount;
+          } else {
+            stSpan.className = 'st-err'; stSpan.textContent = '✗ ' + ((res && res.message) || 'mislukt');
+            delete adminSeen[nummer];
+            if (res && res.message && res.message.indexOf('sleutel') !== -1) {
+              adminError(res.message + ' Herlaad de pagina en probeer opnieuw.');
+            }
+          }
+          $('admin-count').textContent = adminCount + ' vastgelegd in deze lijst';
+        })
+        .catch(function () {
+          stSpan.className = 'st-err'; stSpan.textContent = '✗ verbinding — scan opnieuw';
+          delete adminSeen[nummer];
+        });
+    }
+
+    function adminRegister(nummer) {
+      var key = ($('admin-key-input').value || '').trim();
+      var ctrl = ('AbortController' in window) ? new AbortController() : null;
+      var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 15000) : null;
+      return fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ actie: 'registreer', key: key, nummer: nummer }),
+        signal: ctrl ? ctrl.signal : undefined,
+      }).then(function (resp) {
+        if (timer) { clearTimeout(timer); }
+        if (!resp.ok) { throw new Error('HTTP ' + resp.status); }
+        return resp.json();
+      }, function (err) {
+        if (timer) { clearTimeout(timer); }
+        // Terugval: JSONP met dezelfde parameters.
+        return new Promise(function (resolve, reject) {
+          var name = 'cadeaukaartAdminCb' + (++jsonpSeq);
+          var s = document.createElement('script');
+          var t = setTimeout(function () { cleanup(); reject(new Error('timeout')); }, 20000);
+          function cleanup() {
+            clearTimeout(t);
+            try { delete window[name]; } catch (e2) { window[name] = undefined; }
+            if (s.parentNode) { s.parentNode.removeChild(s); }
+          }
+          window[name] = function (res) { cleanup(); resolve(res); };
+          s.onerror = function () { cleanup(); reject(new Error('load error')); };
+          s.src = API_URL + '?actie=registreer&nummer=' + encodeURIComponent(nummer) +
+                  '&key=' + encodeURIComponent(key) + '&callback=' + name;
+          document.body.appendChild(s);
+        });
+      });
+    }
+
     // ---- Knoppen ------------------------------------------------------
     $('btn-scan').addEventListener('click', startLive);
     $('btn-manual-link').addEventListener('click', function () { openManual(''); });
@@ -431,8 +587,15 @@
     });
     $('btn-retry').addEventListener('click', function () { show('start'); });
     $('file-input').addEventListener('change', onPhotoChosen);
+    $('btn-admin-start').addEventListener('click', adminStart);
+    $('btn-admin-stop').addEventListener('click', function () { stopLive(); show('admin-key'); });
 
-    show('start');
+    if (isAdmin()) {
+      try { $('admin-key-input').value = localStorage.getItem('cadeaukaartAdminKey') || ''; } catch (e) {}
+      show('admin-key');
+    } else {
+      show('start');
+    }
   </script>
 </body>
 </html>
