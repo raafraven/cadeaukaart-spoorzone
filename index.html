@@ -336,6 +336,23 @@
 
     var liveLoopId = 0;   // hoger nummer = vorige lus moet stoppen
 
+    // Meetstand: zet ?meten=1 achter de URL om te zien hoe snel er gescand wordt.
+    var METEN = /[?&]meten=1/.test(location.search);
+    function toonMeting(m, cv) {
+      var el = $('meting');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'meting';
+        el.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:9999;' +
+          'background:rgba(0,0,0,.82);color:#fff;font:12px/1.45 -apple-system,sans-serif;' +
+          'padding:8px 10px;border-radius:10px;text-align:center;';
+        document.body.appendChild(el);
+      }
+      var sec = Math.max(0.001, (Date.now() - m.start) / 1000);
+      el.textContent = m.beeldjes + ' beeldjes · ' + (m.beeldjes / sec).toFixed(1) + ' per sec · ' +
+        Math.round(m.ms / m.beeldjes) + ' ms per leespoging · ' + cv.width + '×' + cv.height + ' px';
+    }
+
     function stopLive() {
       liveLoopId++;
       try { if (reader) reader.reset(); } catch (e) {}
@@ -355,16 +372,29 @@
       var spelen = videoEl.play();
       if (spelen && spelen.catch) { spelen.catch(function () {}); }
 
+      var meting = { beeldjes: 0, ms: 0, start: Date.now() };
+
       function tik() {
         if (mijnId !== liveLoopId) { return; }               // gestopt
         var vw = videoEl.videoWidth, vh = videoEl.videoHeight;
         if (!vw || !vh) { setTimeout(tik, 120); return; }
-        var schaal = Math.min(1, 1000 / Math.max(vw, vh));   // klein genoeg om vlot te blijven
+
+        // Bij de foto's bleek resolutie doorslaggevend voor deze lange codes.
+        // Daarom geen verkleind totaalbeeld, maar de middenband op ware grootte
+        // (daar richt iedereen de code op) — even scherp, veel minder pixels.
+        var bandH = Math.round(vh * 0.5);
+        var bandY = Math.round((vh - bandH) / 2);
+        var schaal = Math.min(1, 1600 / vw);
         cv.width = Math.round(vw * schaal);
-        cv.height = Math.round(vh * schaal);
-        cv.getContext('2d').drawImage(videoEl, 0, 0, cv.width, cv.height);
+        cv.height = Math.round(bandH * schaal);
+        cv.getContext('2d').drawImage(videoEl, 0, bandY, vw, bandH, 0, 0, cv.width, cv.height);
+
+        var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
         decodeCanvasZbar(cv).then(function (txt) {
           if (mijnId !== liveLoopId) { return; }
+          var t1 = (window.performance && performance.now) ? performance.now() : Date.now();
+          meting.beeldjes++; meting.ms += (t1 - t0);
+          if (METEN) { toonMeting(meting, cv); }
           if (txt) {
             onHit(txt);
             // In de beheerstand doorgaan met de volgende kaart; bij een gast
@@ -372,7 +402,7 @@
             if (doorgaan && mijnId === liveLoopId) { setTimeout(tik, 700); }
             return;
           }
-          setTimeout(tik, 100);
+          setTimeout(tik, 0);   // meteen door; de leespoging is zelf de rem
         });
       }
       tik();
@@ -386,7 +416,11 @@
     function startLive() {
       if (!liveSupported()) { openPhoto(); return; }
       show('scan');
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } })
+      navigator.mediaDevices.getUserMedia({ video: {
+        facingMode: { ideal: 'environment' },
+        // Vraag een scherp beeld: een streepjescode van 19 cijfers heeft detail nodig.
+        width: { ideal: 1920 }, height: { ideal: 1080 }
+      } })
         .then(function (stream) {
           activeStream = stream;
           if (zbarBeschikbaar()) {
@@ -534,7 +568,11 @@
       show('admin-scan');
       $('admin-live-wrap').classList.remove('hidden');
       $('admin-photo-progress').classList.add('hidden');
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } })
+      navigator.mediaDevices.getUserMedia({ video: {
+        facingMode: { ideal: 'environment' },
+        // Vraag een scherp beeld: een streepjescode van 19 cijfers heeft detail nodig.
+        width: { ideal: 1920 }, height: { ideal: 1080 }
+      } })
         .then(function (stream) {
           activeStream = stream;
           if (zbarBeschikbaar()) {
