@@ -270,21 +270,35 @@
         <label class="field-label" for="admin-key-input">Beheersleutel</label>
         <input type="text" id="admin-key-input" autocomplete="off" autocapitalize="off"
                placeholder="beren-…">
+        <p class="scan-hint" style="text-align:left;margin:14px 0 0;">
+          <strong>Snelste manier bij veel kaarten:</strong> maak eerst met je gewone
+          camera-app een foto van elke streepjescode. Kies ze daarna hieronder
+          allemaal tegelijk — de pagina leest ze één voor één uit.
+        </p>
         <div class="stack" style="margin-top:16px;">
-          <button class="btn btn-primary" id="btn-admin-start">Start met scannen</button>
+          <button class="btn btn-primary" id="btn-admin-photos">Foto's kiezen</button>
+          <button class="btn btn-secondary" id="btn-admin-start">Live scannen met camera</button>
         </div>
       </section>
 
       <!-- BEHEER: doorlopend scannen -->
       <section id="view-admin-scan" class="hidden">
         <span class="admin-badge">Beheer · kaarten vastleggen</span>
-        <video id="admin-preview" playsinline muted style="width:100%;border-radius:14px;background:#000;aspect-ratio:4/3;object-fit:cover;"></video>
-        <p class="scan-hint">Scan de kaarten één voor één — elke scan wordt direct opgeslagen.</p>
+        <div id="admin-live-wrap">
+          <video id="admin-preview" playsinline muted style="width:100%;border-radius:14px;background:#000;aspect-ratio:4/3;object-fit:cover;"></video>
+          <p class="scan-hint">Scan de kaarten één voor één — elke scan wordt direct opgeslagen.</p>
+        </div>
+        <p class="scan-hint hidden" id="admin-photo-progress">Foto's worden gelezen…</p>
         <p class="admin-count" id="admin-count">0 vastgelegd in deze lijst</p>
         <div id="admin-msg" class="msg msg-err hidden"></div>
         <ul class="admin-list" id="admin-list"></ul>
-        <div class="stack" style="margin-top:14px;">
-          <button class="btn btn-secondary" id="btn-admin-stop">Klaar / stoppen</button>
+        <label class="field-label" for="admin-manual-input" style="margin-top:16px;">Nummer zelf toevoegen</label>
+        <input type="tel" id="admin-manual-input" inputmode="numeric" autocomplete="off"
+               placeholder="niet gelukt? typ 'm hier">
+        <div class="stack" style="margin-top:12px;">
+          <button class="btn btn-secondary" id="btn-admin-manual-add">Toevoegen</button>
+          <button class="btn btn-secondary" id="btn-admin-photos-2">Meer foto's kiezen</button>
+          <button class="btn btn-ghost" id="btn-admin-stop">Klaar / stoppen</button>
         </div>
       </section>
 
@@ -294,6 +308,8 @@
 
   <!-- verborgen camera-foto-invoer (terugval als live scannen niet kan) -->
   <input type="file" id="file-input" accept="image/*" capture="environment" class="hidden">
+  <!-- beheer: meerdere foto's tegelijk kiezen uit de fotobibliotheek -->
+  <input type="file" id="admin-file-input" accept="image/*" multiple class="hidden">
 
   <script src="zxing.min.js"></script>
   <script>
@@ -475,6 +491,8 @@
       if (!key) { $('admin-key-input').focus(); return; }
       try { localStorage.setItem('cadeaukaartAdminKey', key); } catch (e) {}
       show('admin-scan');
+      $('admin-live-wrap').classList.remove('hidden');
+      $('admin-photo-progress').classList.add('hidden');
       navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } })
         .then(function (stream) {
           activeStream = stream;
@@ -495,27 +513,103 @@
       box.classList.remove('hidden');
     }
 
-    function adminOnScan(text) {
-      var nummer = (text || '').replace(/\s+/g, '');
-      var now = Date.now();
-      if (!nummer) { return; }
-      if (nummer === adminLastText && now - adminLastTime < 3000) { adminLastTime = now; return; }
-      adminLastText = nummer; adminLastTime = now;
-      if (adminSeen[nummer]) { return; }
-      adminSeen[nummer] = true;
+    // ---- Beheer via foto's (snelste route bij veel kaarten) ------------
+    function adminOpenPhotos() {
+      var key = ($('admin-key-input').value || '').trim();
+      if (!key) { show('admin-key'); $('admin-key-input').focus(); return; }
+      try { localStorage.setItem('cadeaukaartAdminKey', key); } catch (e) {}
+      $('admin-file-input').click();
+    }
 
-      if (navigator.vibrate) { try { navigator.vibrate(80); } catch (e) {} }
+    /** Leest één foto uit; probeert het origineel en daarna een verkleinde versie. */
+    function decodeImageFile(file) {
+      return new Promise(function (resolve, reject) {
+        var fr = new FileReader();
+        fr.onerror = function () { reject(new Error('lezen mislukt')); };
+        fr.onload = function () {
+          var dataUrl = fr.result;
+          var r = new ZXing.BrowserMultiFormatReader();
+          r.decodeFromImageUrl(dataUrl)
+            .then(function (res) { resolve(res.getText()); })
+            .catch(function () {
+              // Tweede poging op een verkleinde versie — grote telefoonfoto's
+              // zijn voor de decoder vaak juist te gedetailleerd.
+              var img = new Image();
+              img.onload = function () {
+                var max = 1400;
+                var scale = Math.min(1, max / Math.max(img.width, img.height));
+                var cv = document.createElement('canvas');
+                cv.width = Math.round(img.width * scale);
+                cv.height = Math.round(img.height * scale);
+                cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+                new ZXing.BrowserMultiFormatReader()
+                  .decodeFromImageUrl(cv.toDataURL('image/jpeg', 0.92))
+                  .then(function (res2) { resolve(res2.getText()); })
+                  .catch(function () { reject(new Error('geen streepjescode gevonden')); });
+              };
+              img.onerror = function () { reject(new Error('foto kon niet geladen worden')); };
+              img.src = dataUrl;
+            });
+        };
+        fr.readAsDataURL(file);
+      });
+    }
 
+    function adminOnPhotosChosen() {
+      var input = $('admin-file-input');
+      var files = Array.prototype.slice.call(input.files || []);
+      input.value = '';
+      if (!files.length) { return; }
+
+      stopLive();
+      $('admin-live-wrap').classList.add('hidden');
+      $('admin-photo-progress').classList.remove('hidden');
+      show('admin-scan');
+
+      var done = 0, failed = 0;
+      function step(i) {
+        if (i >= files.length) {
+          $('admin-photo-progress').textContent =
+            files.length + ' foto\'s verwerkt' + (failed ? ' — ' + failed + ' niet gelukt (typ die hieronder zelf in)' : ' — allemaal gelukt');
+          return;
+        }
+        $('admin-photo-progress').textContent = 'Foto ' + (i + 1) + ' van ' + files.length + ' wordt gelezen…';
+        decodeImageFile(files[i])
+          .then(function (text) { return adminHandleNumber(text); })
+          .catch(function (err) {
+            failed++;
+            adminAddRow('foto ' + (i + 1), 'st-err', '✗ ' + err.message);
+          })
+          .then(function () { done++; step(i + 1); });
+      }
+      step(0);
+    }
+
+    /** Voegt een regel toe bovenaan de lijst; geeft het status-element terug. */
+    function adminAddRow(label, cls, text) {
       var li = document.createElement('li');
       var numSpan = document.createElement('span');
-      numSpan.className = 'num'; numSpan.textContent = nummer;
+      numSpan.className = 'num'; numSpan.textContent = label;
       var stSpan = document.createElement('span');
-      stSpan.className = 'st-busy'; stSpan.textContent = 'bezig…';
+      stSpan.className = cls; stSpan.textContent = text;
       li.appendChild(numSpan); li.appendChild(stSpan);
       var list = $('admin-list');
       list.insertBefore(li, list.firstChild);
+      return stSpan;
+    }
 
-      adminRegister(nummer)
+    /** Legt één nummer vast (gedeeld door live scannen, foto's en handmatig). */
+    function adminHandleNumber(text) {
+      var nummer = (text || '').replace(/\s+/g, '');
+      if (!nummer) { return Promise.resolve(); }
+      if (adminSeen[nummer]) {
+        adminAddRow(nummer, 'st-dup', 'al gedaan');
+        return Promise.resolve();
+      }
+      adminSeen[nummer] = true;
+
+      var stSpan = adminAddRow(nummer, 'st-busy', 'bezig…');
+      return adminRegister(nummer)
         .then(function (res) {
           if (res && res.ok && res.added) {
             stSpan.className = 'st-ok'; stSpan.textContent = '✓ vastgelegd';
@@ -533,9 +627,21 @@
           $('admin-count').textContent = adminCount + ' vastgelegd in deze lijst';
         })
         .catch(function () {
-          stSpan.className = 'st-err'; stSpan.textContent = '✗ verbinding — scan opnieuw';
+          stSpan.className = 'st-err'; stSpan.textContent = '✗ verbinding — probeer opnieuw';
           delete adminSeen[nummer];
         });
+    }
+
+    function adminOnScan(text) {
+      var nummer = (text || '').replace(/\s+/g, '');
+      var now = Date.now();
+      if (!nummer) { return; }
+      if (nummer === adminLastText && now - adminLastTime < 3000) { adminLastTime = now; return; }
+      adminLastText = nummer; adminLastTime = now;
+      if (adminSeen[nummer]) { return; }
+
+      if (navigator.vibrate) { try { navigator.vibrate(80); } catch (e) {} }
+      adminHandleNumber(nummer);
     }
 
     function adminRegister(nummer) {
@@ -588,6 +694,15 @@
     $('btn-retry').addEventListener('click', function () { show('start'); });
     $('file-input').addEventListener('change', onPhotoChosen);
     $('btn-admin-start').addEventListener('click', adminStart);
+    $('btn-admin-photos').addEventListener('click', adminOpenPhotos);
+    $('btn-admin-photos-2').addEventListener('click', adminOpenPhotos);
+    $('admin-file-input').addEventListener('change', adminOnPhotosChosen);
+    $('btn-admin-manual-add').addEventListener('click', function () {
+      var v = ($('admin-manual-input').value || '').replace(/\s+/g, '');
+      if (!v) { $('admin-manual-input').focus(); return; }
+      $('admin-manual-input').value = '';
+      adminHandleNumber(v);
+    });
     $('btn-admin-stop').addEventListener('click', function () { stopLive(); show('admin-key'); });
 
     if (isAdmin()) {
