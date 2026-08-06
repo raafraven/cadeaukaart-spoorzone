@@ -415,17 +415,13 @@
       if (!file) return;
       stopLive();
       show('reading');
-      var fr = new FileReader();
-      fr.onload = function () {
-        var r = new ZXing.BrowserMultiFormatReader();
-        r.decodeFromImageUrl(fr.result)
-          .then(function (result) { onFound(result.getText()); })
-          .catch(function () {
-            openManual('We konden de streepjescode niet goed lezen. Typ het nummer hieronder over.');
-          });
-      };
-      fr.onerror = function () { openManual('De foto kon niet geladen worden. Typ het nummer hieronder over.'); };
-      fr.readAsDataURL(file);
+      // Zelfde uitleesmachine als de beheerstand: zbar met draai- en
+      // uitsnedepogingen, zxing als vangnet.
+      decodeImageFile(file)
+        .then(function (text) { onFound(text); })
+        .catch(function () {
+          openManual('We konden de streepjescode niet goed lezen. Typ het nummer hieronder over.');
+        });
     }
 
     // ---- Gevonden -----------------------------------------------------
