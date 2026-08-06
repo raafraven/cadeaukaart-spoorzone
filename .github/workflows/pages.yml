@@ -40,4 +40,5 @@ jobs:
       - name: Publiceren
         id: publicatie
         uses: actions/deploy-pages@v4
-        timeout-minutes: 5
+        # Ruime marge: geslaagde publicaties duren op dit moment 8-10 minuten.
+        timeout-minutes: 20
