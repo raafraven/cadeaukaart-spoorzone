@@ -1,0 +1,43 @@
+name: Publiceer naar GitHub Pages
+
+# Eigen publicatie-werkstroom. De standaardroute van GitHub ("pages-build-deployment")
+# liep herhaaldelijk vast in een time-out van 10 minuten; die taken bleven daarna als
+# zombie in de wachtrij hangen en blokkeerden volgende publicaties. Deze werkstroom
+# doet hetzelfde werk, maar breekt een vorige publicatie af zodra er een nieuwe komt.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  publiceren:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publicatie.outputs.page_url }}
+    steps:
+      - name: Code ophalen
+        uses: actions/checkout@v4
+
+      - name: Pages voorbereiden
+        uses: actions/configure-pages@v5
+
+      - name: Site inpakken
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+
+      - name: Publiceren
+        id: publicatie
+        uses: actions/deploy-pages@v4
+        timeout-minutes: 5
