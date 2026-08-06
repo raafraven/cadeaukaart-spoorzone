@@ -521,37 +521,109 @@
       $('admin-file-input').click();
     }
 
-    /** Leest één foto uit; probeert het origineel en daarna een verkleinde versie. */
-    function decodeImageFile(file) {
+    // ---- Foto's uitlezen ----------------------------------------------
+    // Een streepjescode-lezer kijkt standaard maar naar een paar horizontale
+    // lijnen midden in het beeld en probeert geen gedraaide varianten. Bij een
+    // foto van een hele kaart valt de code daar makkelijk buiten. Daarom:
+    // "extra grondig" aanzetten en meerdere uitsnedes/draaiingen proberen.
+    var ADMIN_HINTS = null;
+    function adminHints() {
+      if (!ADMIN_HINTS) {
+        ADMIN_HINTS = new Map();
+        ADMIN_HINTS.set(ZXing.DecodeHintType.TRY_HARDER, true);
+      }
+      return ADMIN_HINTS;
+    }
+
+    function loadImageFromFile(file) {
       return new Promise(function (resolve, reject) {
-        var fr = new FileReader();
-        fr.onerror = function () { reject(new Error('lezen mislukt')); };
-        fr.onload = function () {
-          var dataUrl = fr.result;
-          var r = new ZXing.BrowserMultiFormatReader();
-          r.decodeFromImageUrl(dataUrl)
-            .then(function (res) { resolve(res.getText()); })
-            .catch(function () {
-              // Tweede poging op een verkleinde versie — grote telefoonfoto's
-              // zijn voor de decoder vaak juist te gedetailleerd.
-              var img = new Image();
-              img.onload = function () {
-                var max = 1400;
-                var scale = Math.min(1, max / Math.max(img.width, img.height));
-                var cv = document.createElement('canvas');
-                cv.width = Math.round(img.width * scale);
-                cv.height = Math.round(img.height * scale);
-                cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-                new ZXing.BrowserMultiFormatReader()
-                  .decodeFromImageUrl(cv.toDataURL('image/jpeg', 0.92))
-                  .then(function (res2) { resolve(res2.getText()); })
-                  .catch(function () { reject(new Error('geen streepjescode gevonden')); });
-              };
-              img.onerror = function () { reject(new Error('foto kon niet geladen worden')); };
-              img.src = dataUrl;
-            });
+        var url = URL.createObjectURL(file);
+        var img = new Image();
+        img.onload = function () { resolve({ img: img, url: url }); };
+        img.onerror = function () {
+          URL.revokeObjectURL(url);
+          reject(new Error('fotoformaat niet leesbaar (HEIC?)'));
         };
-        fr.readAsDataURL(file);
+        img.src = url;
+      });
+    }
+
+    /** Uitsnede uit het midden, geschaald naar maxSize. */
+    function makeCanvas(img, cropFrac, maxSize) {
+      var iw = img.naturalWidth || img.width;
+      var ih = img.naturalHeight || img.height;
+      var sw = iw * cropFrac, sh = ih * cropFrac;
+      var sx = (iw - sw) / 2, sy = (ih - sh) / 2;
+      var scale = Math.min(1, maxSize / Math.max(sw, sh));
+      var cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.round(sw * scale));
+      cv.height = Math.max(1, Math.round(sh * scale));
+      cv.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+      return cv;
+    }
+
+    function rotateCanvas(cv) {
+      var out = document.createElement('canvas');
+      out.width = cv.height; out.height = cv.width;
+      var ctx = out.getContext('2d');
+      ctx.translate(out.width / 2, out.height / 2);
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(cv, -cv.width / 2, -cv.height / 2);
+      return out;
+    }
+
+    function decodeCanvas(cv) {
+      try {
+        var src = new ZXing.HTMLCanvasElementLuminanceSource(cv);
+        var bitmap = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(src));
+        var reader = new ZXing.MultiFormatReader();
+        reader.setHints(adminHints());
+        var res = reader.decode(bitmap, adminHints());
+        return res ? res.getText() : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    // Volgorde is getest: eerst op volledige resolutie (verkleinen maakt een
+    // kleine code juist onleesbaar), telkens ook 90° gedraaid voor een staand
+    // gefotografeerde kaart, daarna strakker op het midden. Verkleinen pas als
+    // laatste redmiddel, voor onscherpe foto's.
+    var DECODE_ATTEMPTS = [
+      { crop: 1,    max: 99999, rot: false },
+      { crop: 1,    max: 99999, rot: true  },
+      { crop: 0.6,  max: 99999, rot: false },
+      { crop: 0.6,  max: 99999, rot: true  },
+      { crop: 0.35, max: 99999, rot: false },
+      { crop: 0.35, max: 99999, rot: true  },
+      { crop: 1,    max: 1600,  rot: false },
+      { crop: 1,    max: 1600,  rot: true  },
+    ];
+
+    /** Leest één foto uit; probeert meerdere uitsnedes, schalen en draaiingen. */
+    function decodeImageFile(file) {
+      return loadImageFromFile(file).then(function (loaded) {
+        return new Promise(function (resolve, reject) {
+          function attempt(i) {
+            if (i >= DECODE_ATTEMPTS.length) {
+              URL.revokeObjectURL(loaded.url);
+              reject(new Error('geen streepjescode gevonden'));
+              return;
+            }
+            var a = DECODE_ATTEMPTS[i];
+            var cv = makeCanvas(loaded.img, a.crop, a.max);
+            if (a.rot) { cv = rotateCanvas(cv); }
+            var txt = decodeCanvas(cv);
+            if (txt) {
+              URL.revokeObjectURL(loaded.url);
+              resolve(txt);
+              return;
+            }
+            // Even ademruimte voor de browser, anders bevriest de pagina.
+            setTimeout(function () { attempt(i + 1); }, 0);
+          }
+          attempt(0);
+        });
       });
     }
 
@@ -566,11 +638,19 @@
       $('admin-photo-progress').classList.remove('hidden');
       show('admin-scan');
 
-      var done = 0, failed = 0;
+      var done = 0, failed = 0, redenen = {};
       function step(i) {
         if (i >= files.length) {
-          $('admin-photo-progress').textContent =
-            files.length + ' foto\'s verwerkt' + (failed ? ' — ' + failed + ' niet gelukt (typ die hieronder zelf in)' : ' — allemaal gelukt');
+          var samenvatting = files.length + ' foto\'s verwerkt';
+          if (failed) {
+            var delen = [];
+            Object.keys(redenen).forEach(function (r) { delen.push(redenen[r] + '× ' + r); });
+            samenvatting += ' — ' + failed + ' niet gelukt (' + delen.join(', ') +
+                            '). Typ die nummers hieronder zelf in.';
+          } else {
+            samenvatting += ' — allemaal gelukt';
+          }
+          $('admin-photo-progress').textContent = samenvatting;
           return;
         }
         $('admin-photo-progress').textContent = 'Foto ' + (i + 1) + ' van ' + files.length + ' wordt gelezen…';
@@ -578,6 +658,7 @@
           .then(function (text) { return adminHandleNumber(text); })
           .catch(function (err) {
             failed++;
+            redenen[err.message] = (redenen[err.message] || 0) + 1;
             adminAddRow('foto ' + (i + 1), 'st-err', '✗ ' + err.message);
           })
           .then(function () { done++; step(i + 1); });
