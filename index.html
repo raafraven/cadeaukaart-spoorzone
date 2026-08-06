@@ -347,19 +347,51 @@
         return;
       }
       show('sending');
-      // Content-Type text/plain voorkomt een CORS-preflight; Apps Script
-      // accepteert alleen "simple requests" vanuit de browser.
-      fetch(API_URL, {
+      attemptFetch(nummer)
+        .then(onSubmitDone)
+        .catch(function () {
+          // fetch strandt op sommige telefoons op Googles redirect →
+          // probeer het via de JSONP-terugval (script-tag, geen CORS).
+          attemptJsonp(nummer).then(onSubmitDone).catch(onSubmitFail);
+        });
+    }
+
+    // Content-Type text/plain voorkomt een CORS-preflight; Apps Script
+    // accepteert alleen "simple requests" vanuit de browser.
+    function attemptFetch(nummer) {
+      var ctrl = ('AbortController' in window) ? new AbortController() : null;
+      var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 15000) : null;
+      return fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ nummer: nummer }),
-      })
-        .then(function (resp) {
-          if (!resp.ok) { throw new Error('HTTP ' + resp.status); }
-          return resp.json();
-        })
-        .then(onSubmitDone)
-        .catch(onSubmitFail);
+        signal: ctrl ? ctrl.signal : undefined,
+      }).then(function (resp) {
+        if (timer) { clearTimeout(timer); }
+        if (!resp.ok) { throw new Error('HTTP ' + resp.status); }
+        return resp.json();
+      }, function (err) {
+        if (timer) { clearTimeout(timer); }
+        throw err;
+      });
+    }
+
+    var jsonpSeq = 0;
+    function attemptJsonp(nummer) {
+      return new Promise(function (resolve, reject) {
+        var name = 'cadeaukaartCb' + (++jsonpSeq);
+        var s = document.createElement('script');
+        var timer = setTimeout(function () { cleanup(); reject(new Error('timeout')); }, 20000);
+        function cleanup() {
+          clearTimeout(timer);
+          try { delete window[name]; } catch (e) { window[name] = undefined; }
+          if (s.parentNode) { s.parentNode.removeChild(s); }
+        }
+        window[name] = function (res) { cleanup(); resolve(res); };
+        s.onerror = function () { cleanup(); reject(new Error('load error')); };
+        s.src = API_URL + '?nummer=' + encodeURIComponent(nummer) + '&callback=' + name;
+        document.body.appendChild(s);
+      });
     }
 
     function onSubmitDone(res) {
@@ -379,7 +411,8 @@
 
     function onSubmitFail(err) {
       console.error(err);
-      $('error-text').textContent = 'Er ging iets mis bij het aanmelden. Controleer je internet en probeer het opnieuw.';
+      $('error-text').textContent = 'De verbinding hapert. Mogelijk is je aanmelding wél gelukt — ' +
+        'probeer het gewoon opnieuw: als je kaart al aangemeld was, zie je dat vanzelf.';
       show('error');
     }
 
